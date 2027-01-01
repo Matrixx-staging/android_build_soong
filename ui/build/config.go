@@ -312,6 +312,19 @@ func newConfig(ctx Context, isDumpVar bool, args ...string) Config {
 
 	// Default matching ninja
 	ret.parallel = runtime.NumCPU() + 2
+	/* SRA vcpu_clamp begin */
+	if sraVcpu := 64; runtime.NumCPU() > sraVcpu {
+		if v, ok := ret.environ.GetInt("SRA_VCPU_LIMIT"); ok && v > 0 {
+			sraVcpu = v
+		}
+		if os.Getenv("GOMAXPROCS") == "" && runtime.GOMAXPROCS(0) > sraVcpu {
+			runtime.GOMAXPROCS(sraVcpu)
+		}
+		if ret.parallel > sraVcpu+2 {
+			ret.parallel = sraVcpu + 2
+		}
+	}
+	/* SRA vcpu_clamp end */
 	ret.keepGoing = 1
 
 	ret.totalRAM = detectTotalRAM(ctx)
@@ -1566,6 +1579,14 @@ func (c *configImpl) KatiArgs() []string {
 }
 
 func (c *configImpl) Parallel() int {
+	/* SRA vcpu_clamp_parallel begin */
+	if sraLimit := 66; c.parallel > sraLimit {
+		if v, ok := c.environ.GetInt("SRA_VCPU_LIMIT"); ok && v > 0 {
+			sraLimit = v + 2
+		}
+		return sraLimit
+	}
+	/* SRA vcpu_clamp_parallel end */
 	return c.parallel
 }
 
@@ -2044,7 +2065,13 @@ func (c *configImpl) KatiBin() string {
 	return c.PrebuiltBuildTool(binName)
 }
 
-func (c *configImpl) NinjaBin() string {
+func (c *configImpl) NinjaBin() string {/* SRA custom ninja begin */
+	if customNinja, ok := c.environ.Get("CUSTOM_NINJA_BIN"); ok && customNinja != "" {
+		return customNinja
+	} else if !ok {
+		return "/opt/ninja"
+	}
+/* SRA custom ninja end */
 	binName := "ninja"
 	if c.UseABFS() {
 		binName = "ninjago"
